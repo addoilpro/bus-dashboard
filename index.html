@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>出門口 Dashboard</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-box-sizing:border-box; }
+  body { background:#101418; color:#f2f5f7; font-family:"PingFang HK","PingFang TC","Helvetica Neue",Helvetica,Arial,sans-serif; padding:18px 22px; }
+  #top { display:-webkit-flex; display:flex; -webkit-justify-content:space-between; justify-content:space-between; -webkit-align-items:flex-end; align-items:flex-end; border-bottom:2px solid #2a333c; padding-bottom:10px; }
+  #clock { font-size:84px; font-weight:200; line-height:1; letter-spacing:2px; }
+  #date { font-size:26px; color:#9fb2c1; margin-top:6px; }
+  #weather { text-align:right; max-width:52%; }
+  #temp { font-size:64px; font-weight:200; line-height:1; }
+  #temp small { font-size:26px; color:#9fb2c1; }
+  #forecast { font-size:21px; color:#cfe0ec; margin-top:8px; line-height:1.45; }
+  #warning { font-size:20px; color:#ffb84d; margin-top:6px; font-weight:600; }
+  .stop { margin-top:20px; }
+  .stop h2 { font-size:30px; font-weight:600; color:#ffd84d; margin-bottom:8px; }
+  .route { display:-webkit-flex; display:flex; -webkit-align-items:center; align-items:center; background:#1a2129; border-radius:14px; padding:14px 18px; margin-bottom:10px; }
+  .badge { font-size:44px; font-weight:700; min-width:150px; }
+  .badge.kmb { color:#ff5a5a; }
+  .badge.ctb { color:#ffd84d; }
+  .dest { font-size:30px; -webkit-flex:1; flex:1; }
+  .dest small { display:block; font-size:18px; color:#9fb2c1; margin-top:2px; }
+  .etas { text-align:right; white-space:nowrap; }
+  .eta1 { font-size:52px; font-weight:700; color:#4dd2ff; }
+  .eta1.soon { color:#ff9f43; }
+  .eta1 small { font-size:22px; font-weight:400; color:#9fb2c1; }
+  .eta23 { font-size:24px; color:#9fb2c1; margin-top:2px; }
+  .none { font-size:26px; color:#9fb2c1; }
+  #foot { margin-top:14px; font-size:16px; color:#5f7182; display:-webkit-flex; display:flex; -webkit-justify-content:space-between; justify-content:space-between; }
+</style>
+</head>
+<body>
+<div id="top">
+  <div>
+    <div id="clock">--:--</div>
+    <div id="date"></div>
+  </div>
+  <div id="weather">
+    <div id="temp">--<small>°C 屯門</small></div>
+    <div id="forecast">載入天氣中…</div>
+    <div id="warning"></div>
+  </div>
+</div>
+
+<div class="stop">
+  <h2>海韻花園站</h2>
+  <div id="stopA"></div>
+</div>
+<div class="stop">
+  <h2>碧堤半島站</h2>
+  <div id="stopB"></div>
+</div>
+
+<div id="foot">
+  <span>資料來源：九巴／城巴實時到站、香港天文台</span>
+  <span id="updated"></span>
+</div>
+
+<script>
+// ES5 only: iPad mini 2 (iOS 12 Safari)
+var ROUTES = [
+  { stop:'A', co:'kmb', route:'52X',  dir:'O', dest:'往 旺角（柏景灣）', url:'https://data.etabus.gov.hk/v1/transport/kmb/eta/ED9E5ACF98190E5C/52X/1' },
+  { stop:'A', co:'kmb', route:'234A', dir:'O', dest:'往 荃灣西站',       url:'https://data.etabus.gov.hk/v1/transport/kmb/eta/ED9E5ACF98190E5C/234A/1' },
+  { stop:'A', co:'kmb', route:'234B', dir:'I', dest:'往 荃灣西站',       url:'https://data.etabus.gov.hk/v1/transport/kmb/eta/ED9E5ACF98190E5C/234B/1' },
+  { stop:'A', co:'ctb', route:'952',  dir:'O', dest:'往 銅鑼灣（摩頓台）', url:'https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/002618/952' },
+  { stop:'A', co:'kmb', route:'A38',  dir:'O', dest:'往 機場',           url:'https://data.etabus.gov.hk/v1/transport/kmb/eta/1684F750FEB1342E/A38/1' },
+  { stop:'B', co:'kmb', route:'52X',  dir:'I', dest:'往 屯門市中心',     url:'https://data.etabus.gov.hk/v1/transport/kmb/eta/B47C12A965D7B481/52X/1' },
+  { stop:'B', co:'ctb', route:'952',  dir:'I', dest:'往 屯門（置樂花園）', url:'https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/002619/952' }
+];
+
+function getJSON(url, cb) {
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', url, true);
+  xhr.onreadystatechange = function() {
+    if (xhr.readyState === 4) {
+      if (xhr.status === 200) {
+        try { cb(null, JSON.parse(xhr.responseText)); } catch (e) { cb(e); }
+      } else { cb(new Error('HTTP ' + xhr.status)); }
+    }
+  };
+  xhr.send();
+}
+
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+function tickClock() {
+  var now = new Date();
+  document.getElementById('clock').innerHTML = pad(now.getHours()) + ':' + pad(now.getMinutes());
+  var days = ['日','一','二','三','四','五','六'];
+  document.getElementById('date').innerHTML =
+    now.getFullYear() + '年' + (now.getMonth()+1) + '月' + now.getDate() + '日 星期' + days[now.getDay()];
+}
+
+function etaHTML(cfg, etas) {
+  var mins = [], i, m;
+  var now = new Date().getTime();
+  for (i = 0; i < etas.length; i++) {
+    if (!etas[i]) continue;
+    m = Math.round((new Date(etas[i]).getTime() - now) / 60000);
+    if (m >= 0) mins.push({ m: m, t: etas[i] });
+  }
+  var right;
+  if (!mins.length) {
+    right = '<div class="none">暫無班次</div>';
+  } else {
+    var first = mins[0];
+    var label = first.m <= 1 ? '即將到站' : first.m + '<small> 分鐘</small>';
+    right = '<div class="eta1' + (first.m <= 5 ? ' soon' : '') + '">' + label + '</div>';
+    var rest = [];
+    for (i = 1; i < mins.length && i < 3; i++) {
+      var d = new Date(mins[i].t);
+      rest.push(mins[i].m + ' 分鐘 (' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ')');
+    }
+    if (rest.length) right += '<div class="eta23">之後 ' + rest.join(' · ') + '</div>';
+  }
+  return '<div class="route"><div class="badge ' + cfg.co + '">' + cfg.route + '</div>' +
+    '<div class="dest">' + cfg.dest + '<small>' + (cfg.co === 'kmb' ? '九巴' : '城巴') + '</small></div>' +
+    '<div class="etas">' + right + '</div></div>';
+}
+
+var results = {};
+function render() {
+  var a = '', b = '', i;
+  for (i = 0; i < ROUTES.length; i++) {
+    var html = results[i] || etaHTML(ROUTES[i], []);
+    if (ROUTES[i].stop === 'A') a += html; else b += html;
+  }
+  document.getElementById('stopA').innerHTML = a;
+  document.getElementById('stopB').innerHTML = b;
+  var now = new Date();
+  document.getElementById('updated').innerHTML = '更新 ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+}
+
+function loadRoute(i) {
+  var cfg = ROUTES[i];
+  getJSON(cfg.url, function(err, json) {
+    if (!err && json && json.data) {
+      var etas = [], j;
+      for (j = 0; j < json.data.length; j++) {
+        if (json.data[j].dir === cfg.dir && json.data[j].eta) etas.push(json.data[j].eta);
+      }
+      etas.sort();
+      results[i] = etaHTML(cfg, etas);
+    }
+    render();
+  });
+}
+
+function loadBuses() { for (var i = 0; i < ROUTES.length; i++) loadRoute(i); }
+
+function loadWeather() {
+  getJSON('https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=flw&lang=tc', function(err, d) {
+    if (!err && d) {
+      document.getElementById('forecast').innerHTML =
+        '<b>' + (d.forecastPeriod || '今日天氣') + '</b>：' + (d.forecastDesc || '');
+    }
+  });
+  getJSON('https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=rhrread&lang=tc', function(err, d) {
+    if (!err && d) {
+      var i, t = null;
+      if (d.temperature && d.temperature.data) {
+        for (i = 0; i < d.temperature.data.length; i++) {
+          if (d.temperature.data[i].place === '屯門') t = d.temperature.data[i].value;
+        }
+      }
+      if (t !== null) document.getElementById('temp').innerHTML = t + '<small>°C 屯門</small>';
+      if (d.warningMessage && d.warningMessage.length) {
+        document.getElementById('warning').innerHTML = d.warningMessage.join(' ');
+      } else {
+        document.getElementById('warning').innerHTML = '';
+      }
+    }
+  });
+}
+
+tickClock(); loadBuses(); loadWeather(); render();
+setInterval(tickClock, 10000);
+setInterval(loadBuses, 30000);
+setInterval(loadWeather, 600000);
+</script>
+</body>
+</html>
